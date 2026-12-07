@@ -10,7 +10,6 @@ import { Button } from '@/shared/ui/button'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -47,7 +46,7 @@ const isNum = (v: string) => /^\d+(\.\d+)?$/.test(v)
 function initial(s?: EmaSetting): Form {
   return {
     pairId: s ? String(s.pairId) : '',
-    budget: s?.budget ?? '',
+    budget: s?.budget ?? '600',
     tradeType: s?.tradeType ?? 'BOTH',
     period: s?.period ?? 'D1',
     checkType: s?.checkType ?? 'CHECK_AT_OPEN',
@@ -117,12 +116,9 @@ export function SettingDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{setting ? `Edit campaign · ${setting.pairName}` : 'New campaign'}</DialogTitle>
-          <DialogDescription>
-            Trades EMA14 crossing Smooth10 on one pair, one trade at a time sized by the budget.
-          </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
           {!setting && (
@@ -193,7 +189,7 @@ export function SettingDialog({
             </Select>
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="es-tp">Campaign take profit (% of budget)</Label>
+            <Label htmlFor="es-tp">Take profit (%)</Label>
             <NumberInput
               id="es-tp"
               value={form.tpPercent}
@@ -201,7 +197,7 @@ export function SettingDialog({
             />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="es-sl">Campaign stop loss (% of budget)</Label>
+            <Label htmlFor="es-sl">Stop loss (%)</Label>
             <NumberInput
               id="es-sl"
               value={form.slPercent}
@@ -216,14 +212,12 @@ export function SettingDialog({
                 : 'One trade only: no new trade after a close'}
             </Label>
           </div>
-          <p className="text-xs text-muted-foreground sm:col-span-2">
-            0 turns the campaign take profit / stop loss off. Each trade also gets the stop loss % of its
-            timeframe (Settings).
-          </p>
-          <div className="grid gap-2 sm:col-span-2">
-            <Label htmlFor="es-note">Note</Label>
-            <Textarea id="es-note" rows={3} value={form.note} onChange={(e) => set('note', e.target.value)} />
-          </div>
+          {setting && (
+            <div className="grid gap-2 sm:col-span-2">
+              <Label htmlFor="es-note">Note</Label>
+              <Textarea id="es-note" rows={3} value={form.note} onChange={(e) => set('note', e.target.value)} />
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
