@@ -35,10 +35,12 @@ const columns = [
     cell: (c) => <PairStatusBadge status={c.getValue()} />,
     meta: { mobile: 'badge' },
   }),
-  col.display({
+  // Sorted by the size of the EMA14 / Smooth10 gap: the smallest is the pair closest to a cross.
+  col.accessor((p) => (p.state ? Math.abs(p.state.gapPercent) : undefined), {
     id: 'd1',
     header: 'D1 trend',
     cell: (c) => <TrendCell state={c.row.original.state} lastAlert={c.row.original.lastAlert} />,
+    sortUndefined: 'last',
   }),
   col.accessor((p) => (p.currentPrice ? Number(p.currentPrice) : 0), {
     id: 'price',
@@ -86,6 +88,7 @@ function WatchlistPage() {
         isLoading={isLoading}
         error={error}
         onRetry={() => void refetch()}
+        sorting={[{ id: 'd1', desc: false }]}
         getRowId={(p) => String(p.pairId)}
         onRowClick={(p) => void navigate({ search: { pair: p.pairId }, replace: true })}
         rowClassName={(p) => (p.pairStatus === 'DISABLED' ? 'opacity-60' : undefined)}
