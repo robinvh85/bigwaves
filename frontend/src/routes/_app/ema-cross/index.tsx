@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { createColumnHelper } from '@tanstack/react-table'
-import { PlayIcon, PlusIcon } from 'lucide-react'
-import { useState } from 'react'
+import { PlayIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { z } from 'zod'
 
 import { CHECK_JOB, type EmaCrossPair, emaCrossConfigQuery, emaCrossPairsQuery } from '@/features/emacross/api'
@@ -24,7 +24,7 @@ export const Route = createFileRoute('/_app/ema-cross/')({
 
 const col = createColumnHelper<EmaCrossPair>()
 
-const columns = [
+const columnsFor = (onRemove: (p: EmaCrossPair) => void) => [
   col.accessor('pairName', {
     header: 'Pair',
     cell: (c) => <span className="font-mono font-medium">{c.getValue()}</span>,
@@ -48,6 +48,17 @@ const columns = [
     cell: (c) => <Price value={c.row.original.currentPrice} updatedAt={c.row.original.priceUpdatedAt} />,
     meta: { align: 'right', mobile: 'primary' },
   }),
+  col.display({
+    id: 'actions',
+    header: '',
+    cell: (c) => (
+      <Button size="sm" variant="ghost" className="text-destructive" onClick={() => onRemove(c.row.original)}>
+        <Trash2Icon />
+        Remove
+      </Button>
+    ),
+    meta: { align: 'right', label: 'Actions' },
+  }),
 ]
 
 function WatchlistPage() {
@@ -57,7 +68,11 @@ function WatchlistPage() {
   const { data: config } = useQuery(emaCrossConfigQuery)
   const run = useRunJob()
   const [adding, setAdding] = useState(false)
-  const editing = pair === undefined ? undefined : data?.find((p) => p.pairId === pair)
+  const removing = pair === undefined ? undefined : data?.find((p) => p.pairId === pair)
+  const columns = useMemo(
+    () => columnsFor((p) => void navigate({ search: { pair: p.pairId }, replace: true })),
+    [navigate],
+  )
 
   return (
     <>
@@ -90,7 +105,6 @@ function WatchlistPage() {
         onRetry={() => void refetch()}
         sorting={[{ id: 'd1', desc: false }]}
         getRowId={(p) => String(p.pairId)}
-        onRowClick={(p) => void navigate({ search: { pair: p.pairId }, replace: true })}
         rowClassName={(p) => (p.pairStatus === 'DISABLED' ? 'opacity-60' : undefined)}
         empty={
           <EmptyState
@@ -101,9 +115,9 @@ function WatchlistPage() {
       />
       <WatchDialog open={adding} onOpenChange={setAdding} watched={data?.map((p) => p.pairId) ?? []} />
       <WatchDialog
-        open={editing !== undefined}
+        open={removing !== undefined}
         onOpenChange={(o) => !o && void navigate({ search: {}, replace: true })}
-        pair={editing}
+        pair={removing}
         watched={[]}
       />
     </>
