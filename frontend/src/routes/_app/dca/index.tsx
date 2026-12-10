@@ -8,7 +8,7 @@ import { type DcaSetting, dcaListQuery } from '@/features/dca/api'
 import { SettingStatusBadge } from '@/features/dca/components/badges'
 import { CreateLadderDialog } from '@/features/dca/components/CreateLadderDialog'
 import { DataTable } from '@/shared/components/data-table'
-import { Money, Pnl, Price } from '@/shared/components/numbers'
+import { Money, Pct, Pnl, Price } from '@/shared/components/numbers'
 import { EmptyState, PageHeader } from '@/shared/components/states'
 import { StatCard } from '@/shared/components/stat-card'
 import { Checkbox } from '@/shared/ui/checkbox'
@@ -41,7 +41,20 @@ const columns = [
   col.accessor((s) => num(s.currentPrice), {
     id: 'price',
     header: 'Price',
-    cell: (c) => <Price value={c.row.original.currentPrice} updatedAt={c.row.original.priceUpdatedAt} />,
+    cell: (c) => {
+      const s = c.row.original
+      // PnL % of the held rung bought at the lowest price.
+      return (
+        <span className="whitespace-nowrap">
+          <Price value={s.currentPrice} updatedAt={s.priceUpdatedAt} />
+          {s.lowestHeldPnlPercent && (
+            <span className="ml-1 text-xs">
+              (<Pct value={s.lowestHeldPnlPercent} />)
+            </span>
+          )}
+        </span>
+      )
+    },
     meta: { align: 'right' },
   }),
   col.accessor((s) => num(s.nextBuyPrice), {

@@ -1290,6 +1290,8 @@ export interface components {
             unrealizedProfit: components["schemas"]["Decimal"];
             nextBuyPrice?: components["schemas"]["Decimal"];
             nextSellPrice?: components["schemas"]["Decimal"];
+            /** @description PnL % (unrealized / cost) of the held rung with the lowest buy fill; missing when nothing is held or the price is unknown */
+            lowestHeldPnlPercent?: components["schemas"]["Decimal"];
             /** Format: date-time */
             createdAt: string;
             trades?: components["schemas"]["DcaTrade"][];

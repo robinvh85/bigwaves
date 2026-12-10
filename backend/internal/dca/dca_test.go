@@ -222,6 +222,32 @@ func TestUnrealizedFollowsThePriceWhileDisabled(t *testing.T) {
 	require.Equal(t, "5.975", row.UnrealizedProfit.String())
 }
 
+func TestListShowsPnlPercentOfTheLowestHeldRung(t *testing.T) {
+	e := newEnv(t)
+	e.k.Exchange.FundCross("USDT", "1000")
+	l := e.ladder(false, "0.026")
+	for _, bp := range []string{"0.025", "0.02"} {
+		_, err := e.s.CreateTrade(e.ctx, l.ID, dca.TradeInput{BuyPrice: d(bp), Amount: d("1000")})
+		require.NoError(t, err)
+	}
+	listed := func() dca.SettingRow {
+		rows, err := e.s.List(e.ctx, "")
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		return rows[0]
+	}
+	require.Nil(t, listed().LowestHeldPnlPercent, "nothing held yet")
+
+	e.price("0.024")
+	require.NoError(t, e.check())
+	e.price("0.019")
+	require.NoError(t, e.check())
+	require.Equal(t, 2, listed().HoldingCount)
+
+	e.price("0.025")
+	require.Equal(t, "31.45", listed().LowestHeldPnlPercent.String(), "rung filled at 0.019: (999 * 0.025 - 19) / 19")
+}
+
 func itoa(i int64) string { return money.FromInt(i).String() }
 
 func TestPairAccountLockedWhileRungHeld(t *testing.T) {

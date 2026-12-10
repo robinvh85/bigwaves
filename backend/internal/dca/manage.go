@@ -55,8 +55,10 @@ type SettingRow struct {
 	UnrealizedProfit money.Dec  `json:"unrealizedProfit"`
 	NextBuyPrice     *money.Dec `json:"nextBuyPrice,omitempty"`
 	NextSellPrice    *money.Dec `json:"nextSellPrice,omitempty"`
-	CreatedAt        time.Time  `json:"createdAt"`
-	Trades           []TradeRow `json:"trades,omitempty"`
+	// LowestHeldPnlPercent is unrealized / cost × 100 of the OPEN rung with the lowest buy fill.
+	LowestHeldPnlPercent *money.Dec `json:"lowestHeldPnlPercent,omitempty"`
+	CreatedAt            time.Time  `json:"createdAt"`
+	Trades               []TradeRow `json:"trades,omitempty"`
 }
 
 func tp(t *time.Time) *time.Time { return t }
@@ -87,6 +89,8 @@ func (s *Service) row(ctx context.Context, v settingView, withTrades bool) (Sett
 		return r, err
 	}
 	r.TradeCount = len(trades)
+	var lowest *dbq.DcaTrade
+	var lowestPrice money.Dec
 	for _, t := range trades {
 		r.RealizedProfit = r.RealizedProfit.Add(t.RealizedProfit)
 		switch t.Status {
@@ -105,10 +109,21 @@ func (s *Service) row(ctx context.Context, v settingView, withTrades bool) (Sett
 				sp := t.SellPrice
 				r.NextSellPrice = &sp
 			}
+			fill := t.BuyPrice
+			if t.OpenPrice != nil {
+				fill = *t.OpenPrice
+			}
+			if lowest == nil || fill.LessThan(lowestPrice) {
+				lowest, lowestPrice = &t, fill
+			}
 		}
 		if withTrades {
 			r.Trades = append(r.Trades, tradeRow(t, v.CurrentPrice))
 		}
+	}
+	if lowest != nil && v.CurrentPrice != nil && lowest.BuyQuote.IsPositive() {
+		pct := money.Percent(unrealized(*lowest, v.CurrentPrice), lowest.BuyQuote).Round(2)
+		r.LowestHeldPnlPercent = &pct
 	}
 	if withTrades && r.Trades == nil {
 		r.Trades = []TradeRow{}
