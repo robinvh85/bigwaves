@@ -329,7 +329,7 @@ func (e *Exchange) route(w http.ResponseWriter, r *http.Request, q map[string][]
 	case "POST /api/v3/order", "POST /sapi/v1/margin/order":
 		e.placeOrder(w, r.URL.Path, get)
 	case "GET /api/v3/order", "GET /sapi/v1/margin/order":
-		e.getOrder(w, get("origClientOrderId"))
+		e.getOrder(w, get("origClientOrderId"), r.URL.Path != "/api/v3/order")
 	case "GET /api/v3/myTrades", "GET /sapi/v1/margin/myTrades":
 		e.myTrades(w, get("orderId"))
 	case "POST /sapi/v1/margin/borrow-repay":
@@ -529,10 +529,14 @@ func (e *Exchange) orderJSON(o *order, withFills bool) map[string]any {
 	return m
 }
 
-func (e *Exchange) getOrder(w http.ResponseWriter, cid string) {
+func (e *Exchange) getOrder(w http.ResponseWriter, cid string, margin bool) {
 	o, ok := e.orders[cid]
 	if !ok {
-		writeErr(w, 400, -2013, "Order does not exist.")
+		code := -2013
+		if margin {
+			code = -11027 // what the real margin endpoint answers
+		}
+		writeErr(w, 400, code, "Order does not exist.")
 		return
 	}
 	writeJSON(w, e.orderJSON(o, false))

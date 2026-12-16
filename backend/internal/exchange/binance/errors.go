@@ -34,7 +34,10 @@ const (
 	CodeInvalidTimestamp   = -1021
 	CodeBadSymbol          = -1121
 	CodeNoSuchOrder        = -2013
-	CodeMarginBusy         = -3045
+	// CodeNoSuchMarginOrder is what the margin order query answers for an unknown order
+	// (seen on GET /sapi/v1/margin/order, 2026-12-16), where spot answers -2013.
+	CodeNoSuchMarginOrder = -11027
+	CodeMarginBusy        = -3045
 )
 
 // transientCodes are worth retrying later; the list matches the Rails todo queue.

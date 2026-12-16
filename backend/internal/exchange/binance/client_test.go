@@ -3,6 +3,7 @@ package binance
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -77,13 +78,15 @@ func TestTransientErrors(t *testing.T) {
 }
 
 func TestOrderLookupMissingIsNotAnError(t *testing.T) {
-	c := newTest(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"code":-2013,"msg":"Order does not exist."}`))
-	}, true)
-	_, found, err := c.OrderByClientID(context.Background(), Cross, "SUNUSDT", "bw_x")
-	require.NoError(t, err)
-	require.False(t, found)
+	for _, code := range []int{CodeNoSuchOrder, CodeNoSuchMarginOrder} {
+		c := newTest(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = fmt.Fprintf(w, `{"code":%d,"msg":"Order does not exist."}`, code)
+		}, true)
+		_, found, err := c.OrderByClientID(context.Background(), Cross, "SUNUSDT", "bw_x")
+		require.NoError(t, err, code)
+		require.False(t, found, code)
+	}
 }
 
 func TestPlaceOrderParamsAndAvgPrice(t *testing.T) {

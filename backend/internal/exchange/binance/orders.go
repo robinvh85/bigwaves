@@ -112,14 +112,14 @@ func (c *Client) PlaceMarketOrder(ctx context.Context, o MarketOrder) (Order, er
 }
 
 // OrderByClientID looks an order up by clientOrderId. found is false when Binance has no such
-// order (-2013), which means a previous attempt never reached the exchange.
+// order (-2013 on spot, -11027 on margin), which means a previous attempt never reached the exchange.
 func (c *Client) OrderByClientID(ctx context.Context, account Account, symbol, clientOrderID string) (order Order, found bool, err error) {
 	p := url.Values{"symbol": {symbol}, "origClientOrderId": {clientOrderID}}
 	if account != Spot {
 		p.Set("isIsolated", strconv.FormatBool(account == Isolated))
 	}
 	err = c.do(ctx, request{method: http.MethodGet, path: orderPath(account), params: p, security: signed}, &order)
-	if HasCode(err, CodeNoSuchOrder) {
+	if HasCode(err, CodeNoSuchOrder) || HasCode(err, CodeNoSuchMarginOrder) {
 		return Order{}, false, nil
 	}
 	if err != nil {
