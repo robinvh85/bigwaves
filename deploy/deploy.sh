@@ -10,9 +10,9 @@
 # The deploy user owns /opt/bigwaves and may only run, through sudo without a password,
 #   systemctl restart bigwaves
 #   systemctl start bigwaves-backup.service
-# (set up by setup-debian.sh). Files outside /opt/bigwaves (systemd units, /usr/local/bin/bwctl)
-# are installed only when running as root; otherwise the script says what changed and how to
-# install it.
+# and run /usr/local/bin/bw-inspect as the bigwaves user (set up by setup-debian.sh). Files
+# outside /opt/bigwaves (systemd units, /usr/local/bin/{bwctl,bw-inspect}) are installed only when
+# running as root; otherwise the script says what changed and how to install it.
 set -euo pipefail
 
 host="${1:?usage: deploy.sh <ssh-host> [--setup <site>]}"
@@ -77,19 +77,25 @@ if $is_root && id deploy &>/dev/null; then chown -R deploy:deploy /opt/bigwaves;
 
 # Files outside /opt/bigwaves: install when root, otherwise report what is out of date.
 stale=()
-cmp -s /opt/bigwaves/deploy/bwctl /usr/local/bin/bwctl || stale+=(/usr/local/bin/bwctl)
+for f in bwctl bw-inspect; do
+  cmp -s "/opt/bigwaves/deploy/$f" "/usr/local/bin/$f" || stale+=("/usr/local/bin/$f")
+done
 for u in /opt/bigwaves/deploy/systemd/bigwaves*; do
   cmp -s "$u" "/etc/systemd/system/$(basename "$u")" || stale+=("/etc/systemd/system/$(basename "$u")")
 done
 if ((${#stale[@]})); then
   if $is_root; then
-    install -m 0755 /opt/bigwaves/deploy/bwctl /usr/local/bin/bwctl
+    install -m 0755 /opt/bigwaves/deploy/bwctl /opt/bigwaves/deploy/bw-inspect /usr/local/bin/
     install -m 0644 /opt/bigwaves/deploy/systemd/bigwaves* /etc/systemd/system/
     systemctl daemon-reload
   else
     echo "!! out of date, needs root: ${stale[*]}" >&2
-    echo "!! install with: ssh root@<ip> 'install -m 0755 /opt/bigwaves/deploy/bwctl /usr/local/bin/bwctl && install -m 0644 /opt/bigwaves/deploy/systemd/bigwaves* /etc/systemd/system/ && systemctl daemon-reload && systemctl restart bigwaves'" >&2
+    echo "!! install with: ssh root@<ip> 'install -m 0755 /opt/bigwaves/deploy/bwctl /opt/bigwaves/deploy/bw-inspect /usr/local/bin/ && install -m 0644 /opt/bigwaves/deploy/systemd/bigwaves* /etc/systemd/system/ && systemctl daemon-reload && systemctl restart bigwaves'" >&2
   fi
+fi
+
+if ! $is_root && ! sudo -n -l -u bigwaves /usr/local/bin/bw-inspect >/dev/null 2>&1; then
+  echo "!! $(id -un) may not run bw-inspect without a password: see 'bw-inspect' in deploy/README.md" >&2
 fi
 
 echo "==> restart"

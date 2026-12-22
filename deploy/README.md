@@ -23,6 +23,7 @@ flowchart LR
 | `systemd/bigwaves-backup.{service,timer}` | `/etc/systemd/system/` | backup DB mỗi ngày 03:30 giờ VN |
 | `backup.sh` | `/opt/bigwaves/bin/` | `VACUUM INTO` (an toàn khi app đang chạy, WAL) → `integrity_check` → gzip, giữ `BACKUP_KEEP` bản (mặc định 14) |
 | `bwctl` | `/usr/local/bin/bwctl` | wrapper chạy CLI vận hành dưới user `bigwaves` với env production |
+| `bw-inspect` | `/usr/local/bin/bw-inspect` | xem production chỉ đọc (todo EMA1D, query DB, số dư / khoản vay cross margin), không in secret. Test: `deploy/bw-inspect.test.sh` |
 | `Caddyfile` | `/etc/caddy/Caddyfile` | reverse proxy + TLS tự động |
 | `nginx.conf` | (tuỳ chọn) | thay cho Caddy nếu muốn nginx + certbot |
 | `.env.example` | `/etc/bigwaves/env` | mẫu biến môi trường (dev dùng `.env` ở root repo) |
@@ -75,6 +76,7 @@ quyền sau, không hơn:
 |---|---|
 | Sở hữu `/opt/bigwaves` | thay binary `bigwaves` / `bwctl` / `backup.sh` (+ `.prev`), copy `deploy/` |
 | `sudo` không mật khẩu, chỉ `systemctl restart bigwaves` và `systemctl start bigwaves-backup.service` (`/etc/sudoers.d/bigwaves-deploy`) | restart app, backup DB trước khi migrate (backup vẫn chạy dưới user `bigwaves`) |
+| `sudo -u bigwaves` không mật khẩu, chỉ `/usr/local/bin/bw-inspect` (`/etc/sudoers.d/bigwaves-inspect`) | xem DB / Binance chỉ đọc khi điều tra lỗi |
 | group `systemd-journal` | in log khi rollback |
 
 User `deploy` **không** đọc được `/etc/bigwaves/env` (secrets) và không vào được `/var/lib/bigwaves`
@@ -96,6 +98,9 @@ systemctl status bigwaves
 journalctl -u bigwaves -f                 # log app
 sudo bwctl job list                       # job đã đăng ký
 sudo bwctl job run <name>                 # chạy job ngay
+sudo -u bigwaves bw-inspect todos         # todo EMA1D FAILED / PENDING / RUNNING, kèm last_error
+sudo -u bigwaves bw-inspect sql "SELECT ..."   # query chỉ đọc (sqlite3 -readonly -safe)
+sudo -u bigwaves bw-inspect binance [CFX]    # cross margin: tổng quan, hoặc 1 coin + vay / trả 29 ngày
 sudo systemctl start bigwaves-backup      # backup ngay
 systemctl list-timers bigwaves-backup     # lần backup kế tiếp
 free -m; swapon --show                    # RAM / swap

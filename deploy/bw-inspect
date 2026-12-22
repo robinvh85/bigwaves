@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Read-only look at production, installed root-owned as /usr/local/bin/bw-inspect. The deploy user
+# runs it as the service user without a password (/etc/sudoers.d/bigwaves-inspect):
+#
+#   sudo -u bigwaves bw-inspect todos [N]          EMA1D todos not done yet (FAILED, PENDING, RUNNING)
+#   sudo -u bigwaves bw-inspect sql "SELECT ..."   one read-only query on the DB
+#   sudo -u bigwaves bw-inspect binance [ASSET]    cross margin: summary, or one asset + its borrows/repays
+#
+# It reads the secrets but never prints them: the DB is opened read-only in sqlite3 safe mode (no
+# ATTACH, .shell, readfile, load_extension) and Binance gets signed GET requests only.
+set -euo pipefail
+
+# Tests point it at a fixture env. Under sudo (env_reset drops BW_INSPECT_ENV anyway) it is ignored.
+env_file=/etc/bigwaves/env
+if [[ -z "${SUDO_USER:-}" && -n "${BW_INSPECT_ENV:-}" ]]; then env_file="$BW_INSPECT_ENV"; fi
+
+die() { echo "bw-inspect: $*" >&2; exit 2; }
+
+usage() {
+  sed -n '5,7p' "$0" | sed 's/^# *//'
+  exit 2
+}
+
+[[ -r "$env_file" ]] || die "cannot read $env_file: run as 'sudo -u bigwaves bw-inspect ...'"
+set -a
+# shellcheck disable=SC1090
+. "$env_file"
+set +a
+
+run_sql() {
+  local db="${DB_PATH:?DB_PATH is not set}"
+  [[ -f "$db" ]] || die "no DB at $db"
+  sqlite3 -readonly -safe -bail -header -column -cmd '.timeout 5000' "$db" "$1"
+}
+
+cmd_sql() {
+  local q="${1:-}"
+  [[ $# -eq 1 && -n "$q" ]] || die 'usage: bw-inspect sql "SELECT ..."'
+  # Only a query: no dot-commands, no PRAGMA (some write), nothing but SELECT / WITH up front.
+  local re='^[[:space:]]*([Ss][Ee][Ll][Ee][Cc][Tt]|[Ww][Ii][Tt][Hh])[[:space:]]'
+  [[ "$q" =~ $re ]] || die "only SELECT / WITH queries"
+  # sessions.id is a login cookie: whoever reads it is logged in.
+  if grep -qiw sessions <<<"$q"; then die "the sessions table is off limits"; fi
+  run_sql "$q"
+}
+
+cmd_todos() {
+  local n="${1:-20}"
+  [[ "$n" =~ ^[0-9]{1,4}$ ]] || die "N must be a number"
+  run_sql "SELECT t.id, p.name AS pair, t.action, t.side, t.signal_date, t.status, t.attempts,
+                  t.position_id AS pos, t.run_after, t.updated_at, t.last_error
+           FROM ema1d_todos t
+           JOIN ema1d_pairs ep ON ep.id = t.ema1d_pair_id
+           JOIN pairs p ON p.id = ep.pair_id
+           WHERE t.status IN ('FAILED', 'PENDING', 'RUNNING')
+           ORDER BY t.id DESC LIMIT $n;"
+}
+
+# binance_get PATH QUERY: signed GET on the Binance API, JSON on stdout.
+binance_get() {
+  local key="${BINANCE_API_KEY:?BINANCE_API_KEY is not set}" secret="${BINANCE_SECRET_KEY:?BINANCE_SECRET_KEY is not set}"
+  local q="${2:+$2&}timestamp=$(($(date +%s) * 1000))&recvWindow=10000" sig
+  sig="$(printf '%s' "$q" | openssl dgst -sha256 -hmac "$secret" | awk '{print $NF}')"
+  curl -sS --max-time 15 -H "X-MBX-APIKEY: $key" "${BINANCE_BASE_URL:-https://api.binance.com}$1?$q&signature=$sig"
+}
+
+cmd_binance() {
+  local asset="${1:-}"
+  if [[ -z "$asset" ]]; then
+    binance_get /sapi/v1/margin/account "" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+if "userAssets" not in d: sys.exit("binance: %s" % d)
+print("marginLevel %s  totalNetAsset(BTC) %s  totalLiability(BTC) %s" % (d["marginLevel"], d["totalNetAssetOfBtc"], d["totalLiabilityOfBtc"]))
+print("%-10s %18s %18s %18s %14s %18s" % ("asset", "free", "locked", "borrowed", "interest", "netAsset"))
+for a in d["userAssets"]:
+    if any(float(a[k]) != 0 for k in ("free", "locked", "borrowed", "interest")):
+        print("%-10s %18s %18s %18s %14s %18s" % (a["asset"], a["free"], a["locked"], a["borrowed"], a["interest"], a["netAsset"]))
+'
+    return
+  fi
+  asset="$(printf '%s' "$asset" | tr '[:lower:]' '[:upper:]')"
+  [[ "$asset" =~ ^[A-Z0-9]{1,20}$ ]] || die "bad asset: $asset"
+  binance_get /sapi/v1/margin/account "" | ASSET="$asset" python3 -c '
+import json, os, sys
+d = json.load(sys.stdin)
+if "userAssets" not in d: sys.exit("binance: %s" % d)
+rows = [a for a in d["userAssets"] if a["asset"] == os.environ["ASSET"]]
+print("== cross margin", os.environ["ASSET"], "(marginLevel %s)" % d["marginLevel"])
+for a in rows or [{"asset": os.environ["ASSET"], "note": "not in the cross margin account"}]:
+    print("  " + "  ".join("%s=%s" % kv for kv in a.items() if kv[0] != "asset"))
+'
+  local since=$((($(date +%s) - 29 * 86400) * 1000)) type
+  for type in BORROW REPAY; do
+    binance_get /sapi/v1/margin/borrow-repay "asset=$asset&type=$type&size=100&startTime=$since" | TYPE="$type" python3 -c '
+import datetime as dt, json, os, sys
+d = json.load(sys.stdin)
+if "rows" not in d: sys.exit("binance: %s" % d)
+vn = dt.timezone(dt.timedelta(hours=7))
+print("== %s, last 29 days (%d)" % (os.environ["TYPE"], len(d["rows"])))
+for r in sorted(d["rows"], key=lambda r: r["timestamp"]):
+    when = dt.datetime.fromtimestamp(r["timestamp"] / 1000, vn).strftime("%Y-%m-%d %H:%M:%S")
+    extra = "  interest=%s" % r["interest"] if "interest" in r else ""
+    print("  %s +07  principal=%s%s  %s  txId=%s" % (when, r["principal"], extra, r["status"], r["txId"]))
+'
+  done
+}
+
+cmd="${1:-}"
+shift || true
+case "$cmd" in
+  sql) cmd_sql "$@" ;;
+  todos) cmd_todos "$@" ;;
+  binance) cmd_binance "$@" ;;
+  *) usage ;;
+esac

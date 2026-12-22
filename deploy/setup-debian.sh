@@ -74,6 +74,7 @@ chmod 0640 /etc/bigwaves/env
 
 install -m 0755 "$here/backup.sh" /opt/bigwaves/bin/backup.sh
 install -m 0755 "$here/bwctl" /usr/local/bin/bwctl
+install -m 0755 "$here/bw-inspect" /usr/local/bin/bw-inspect
 
 log "systemd units"
 install -m 0644 "$here"/systemd/bigwaves.service \
@@ -100,6 +101,11 @@ sudoers=/etc/sudoers.d/bigwaves-deploy
 cat > "$sudoers.tmp" <<SUDO
 $deploy_user ALL=(root) NOPASSWD: /usr/bin/systemctl restart bigwaves, /usr/bin/systemctl start bigwaves-backup.service
 SUDO
+chmod 0440 "$sudoers.tmp"
+visudo -cf "$sudoers.tmp" && mv -f "$sudoers.tmp" "$sudoers"
+# Read-only look at the DB and Binance (deploy/bw-inspect), as the service user: no secrets shown.
+sudoers=/etc/sudoers.d/bigwaves-inspect
+echo "$deploy_user ALL=(bigwaves) NOPASSWD: /usr/local/bin/bw-inspect" > "$sudoers.tmp"
 chmod 0440 "$sudoers.tmp"
 visudo -cf "$sudoers.tmp" && mv -f "$sudoers.tmp" "$sudoers"
 
