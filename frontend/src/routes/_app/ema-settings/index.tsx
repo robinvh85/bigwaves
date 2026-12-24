@@ -32,6 +32,7 @@ export const Route = createFileRoute('/_app/ema-settings/')({
 
 const col = createColumnHelper<EmaSetting>()
 const num = (v?: string) => (v ? Number(v) : -Infinity)
+const heldTrade = (s: EmaSetting) => (s.activeTrade?.status === 'OPEN' ? s.activeTrade : undefined)
 const columns = [
   col.accessor('pairName', {
     header: 'Pair',
@@ -89,6 +90,16 @@ const columns = [
     cell: (c) => <Price value={c.row.original.currentPrice} updatedAt={c.row.original.priceUpdatedAt} />,
     meta: { align: 'right', mobile: 'hidden' },
   }),
+  // PnL of the trade in the Holding column (the latest active one); a waiting trade has none yet.
+  col.accessor((s) => num(heldTrade(s)?.unrealizedProfit), {
+    id: 'tradePnl',
+    header: 'Trade PnL',
+    cell: (c) => {
+      const t = heldTrade(c.row.original)
+      return t ? <Pnl value={t.unrealizedProfit} /> : <span className="text-muted-foreground">—</span>
+    },
+    meta: { align: 'right' },
+  }),
   col.accessor((s) => num(s.totalProfit), {
     id: 'pnl',
     header: 'Total PnL',
@@ -119,7 +130,7 @@ function CampaignList() {
   )
   const { data: cfg } = useQuery(emaSettingsConfigQuery)
   const [creating, setCreating] = useState(false)
-  const held = data?.filter((s) => s.activeTrade?.status === 'OPEN')
+  const held = data?.filter(heldTrade)
 
   return (
     <>
